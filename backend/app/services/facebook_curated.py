@@ -18,6 +18,8 @@ import json
 import logging
 import os
 import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 
 import httpx
 
@@ -39,6 +41,7 @@ _DEFAULT_SOURCES = [
     {"name": "Marketing Oops", "url": "https://www.marketingoops.com/feed/", "topic": "นวัตกรรม/เทรนด์สินค้าใหม่"},
     {"name": "Mango Zero", "url": "https://www.mangozero.com/feed/", "topic": "ไลฟ์สไตล์/ไอเดียของใช้/คนรุ่นใหม่"},
     {"name": "Kapook Trend", "url": "https://hilight.kapook.com/rss", "topic": "ข่าวกระแส/สุขภาพ/ของใช้ประจำวัน"},
+    {"name": "Police News Varieties", "url": "https://policenewsvarieties.com/feed/", "topic": "ข่าวอาชญากรรม/ข่าวตำรวจ/เตือนภัย"},
 ]
 
 # 8 หมวดหมู่สินค้าขายดี & ของจำเป็นต้องมี สำหรับเชื่อมโยงกับข่าว
@@ -126,11 +129,45 @@ def _parse_feed(xml_text: str, source: dict) -> list:
     return items
 
 
-def fetch_news_items(max_items: int = 20) -> list:
+def _parse_published_dt(value: str):
+    """Parse RSS (RFC 2822) or Atom (ISO 8601) timestamp to aware UTC datetime."""
+    if not value:
+        return None
+    try:
+        dt = parsedate_to_datetime(value)
+    except Exception:
+        try:
+            dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except Exception:
+            return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _is_fresh(item: dict, max_age_hours: float) -> bool:
+    """Return True if item['published_at'] is within the last max_age_hours."""
+    if not max_age_hours or max_age_hours <= 0:
+        return True
+    dt = _parse_published_dt(item.get("published_at", ""))
+    if dt is None:
+        return False
+    return dt >= (datetime.now(timezone.utc) - timedelta(hours=max_age_hours))
+
+
+def fetch_news_items(max_items: int = 20, max_age_hours: float = None) -> list:
     """ดึงข่าวจากทุก feed → list ของ {guid,title,link,summary,source,topic} (ตัด guid ซ้ำ).
 
+    max_age_hours: กรองเฉพาะข่าวใหม่ไม่เกิน N ชั่วโมง (None = อ่าน env RSS_MAX_AGE_HOURS, ไม่ตั้ง = ไม่กรอง)
     feed ไหนพัง/โดนบล็อก → ข้ามไป (log warning) ไม่ทำให้บอทล้ม
     """
+    if max_age_hours is None:
+        raw_age = (os.getenv("RSS_MAX_AGE_HOURS") or "").strip()
+        try:
+            max_age_hours = float(raw_age) if raw_age else 0
+        except ValueError:
+            max_age_hours = 0
+
     items, seen = [], set()
     for src in _rss_sources():
         url = src.get("url", "")
@@ -143,6 +180,8 @@ def fetch_news_items(max_items: int = 20) -> list:
                 logger.warning(f"[curated] feed {url} HTTP {r.status_code}")
                 continue
             for it in _parse_feed(r.text, src):
+                if not _is_fresh(it, max_age_hours):
+                    continue
                 key = it["guid"] or it["link"]
                 if not key or key in seen:
                     continue
@@ -168,19 +207,17 @@ def item_key(item: dict) -> str:
 
 
 def _groq_caption(item: dict) -> str:
-    """Groq เขียนโพสต์เสียงป้าเข็ม สรุปข่าวภาษาชาวบ้าน + วิเคราะห์เชื่อมโยงกับ 8 หมวดหมู่สินค้าจำเป็น (ข้อความล้วน)."""
+    """Groq สรุปข่าวภาษาชาวบ้าน กระชับ เข้าใจง่าย (ไม่มีป้ายยา/ขายสินค้า)."""
     from app.services.llm_clients import call_with_backoff, groq_clients
     clients = groq_clients()
     if not clients:
         raise RuntimeError("ไม่มี Groq key")
-        
+
     prompt = (
-        "เขียนโพสต์ Facebook สรุปข่าวและป้ายยาสินค้าตามกฎ 'หยุดนิ้วใน 3 วินาที' (3-Second Hook Rule) ในเสียง 'ป้าเข็ม':\n\n"
-        "โครงสร้าง 3 จังหวะ:\n"
-        "1. บรรทัดแรก: ประโยค Hook สรุปประเด็นข่าวที่น่าตื่นเต้น/สะดุดตา หยุดนิ้วคนดูใน 3 วินาที (ใช้อิโมจิเด่น เช่น 🚨 🔥 💡 😱)\n"
-        "2. บรรทัดที่สอง: สรุปข่าวสั้นภาษาชาวบ้าน + วิเคราะห์เชื่อมโยงว่าควรมีไอเทมสินค้าอะไรใน 8 หมวดนี้ติดบ้านไว้:\n"
-        f"{_8_PRODUCT_CATEGORIES}\n"
-        "3. บรรทัดสุดท้าย: ชูความคุ้มค่าตามสโลแกน 'ถ้าไม่คุ้ม ป้าบอกให้' และชวนทักแชทถามพิกัด Shopee\n\n"
+        "เขียนโพสต์ Facebook สรุปข่าวสั้น ๆ ภาษาชาวบ้าน กระชับ อ่านง่าย (ห้ามขายสินค้า ห้ามป้ายยา ห้ามใส่ราคา ห้ามใส่เบอร์โทร):\n\n"
+        "โครงสร้าง:\n"
+        "1. บรรทัดแรก: สรุปประเด็นหลักของข่าวให้สะดุดตาและชัดเจน (ใช้อิโมจิ 1 ตัวได้)\n"
+        "2. ย่อหน้าสั้น 2–3 บรรทัด: เล่ารายละเอียดสำคัญจากเนื้อหาข่าวเท่านั้น ห้ามเดาหรือแต่งเพิ่ม\n\n"
         f"สำนักข่าว: {item.get('source', '')} ({item.get('topic', '')})\n"
         f"หัวข้อข่าว: {item['title']}\n"
         f"เนื้อหาข่าว: {(item.get('summary') or '')[:500]}\n\n"
@@ -194,7 +231,7 @@ def _groq_caption(item: dict) -> str:
                     model=settings.GROQ_MODEL,
                     messages=[
                         {"role": "system",
-                         "content": persona_system_prompt("เขียนโพสต์ Facebook สรุปข่าวและป้ายยาสินค้า")},
+                         "content": persona_system_prompt("เขียนโพสต์ Facebook สรุปข่าวภาษาชาวบ้าน ไม่มีขายสินค้า")},
                         {"role": "user", "content": prompt},
                     ],
                 ),
@@ -208,19 +245,24 @@ def _groq_caption(item: dict) -> str:
 
 
 def curate_caption(item: dict, line_oa: str = "") -> str:
-    """caption โพสต์คอนเทนต์โลก = คอมเมนต์เสียงป้าเข็ม (Groq/fallback) + ลิงก์ LINE OA + hashtags"""
-    line_oa = line_oa or (os.getenv("LINE_OA_URL") or "").strip() or _LINE_PLACEHOLDER
+    """caption โพสต์ข่าว = สรุปข่าว (Groq/fallback) + เครดิตแหล่งข่าว + hashtags (ไม่มีป้ายยา/ขายสินค้า)"""
     try:
         caption = _groq_caption(item)
     except Exception as e:
         logger.warning(f"[curated] Groq ล้ม ใช้ fallback: {e}")
         caption = ""
     if not caption:
-        caption = f"ป้าเห็นข่าว {item['title']} แล้วต้องรีบเอามาบอกทุกคนเลยจ้า เข้ากับยุคนี้มาก 😊"
+        caption = f"สรุปข่าว: {item['title']}"
     caption = _remove_child_address(caption)
     parts = [caption]
-    parts.append(line_cta_footer(line_oa))
-    parts.append("#ของดีบอกต่อ #เกาะกระแส #เทรนด์วันนี้ #ป้าเข็มป้ายยา #ถ้าไม่คุ้มป้าบอกให้ #ShopeeAffiliate")
+    source_name = (item.get("source") or "").strip()
+    source_link = (item.get("link") or "").strip()
+    if source_name or source_link:
+        credit = f"ที่มา: {source_name}" if source_name else "ที่มา"
+        if source_link:
+            credit = f"{credit} ({source_link})"
+        parts.append(credit)
+    parts.append("#ข่าววันนี้ #อัปเดตข่าว #สรุปข่าว")
     return "\n\n".join(parts)
 
 
