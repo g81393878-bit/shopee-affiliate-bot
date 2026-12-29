@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import csv
 import logging
 import re
 import time
@@ -62,7 +63,7 @@ RESTAURANT_TRIGGERS = (
     "หิวข้าว", "หิว", "หาของกิน", "อยากกิน", "กินข้าว", "อาหารเช้า", "อาหารเย็น", "ข้าวแกง",
     "คาเฟ่", "คาเฟ", "ร้านกาแฟ", "กาแฟ", "กาเเฟ", "ก๋วยเตี๋ยว", "ก๋วยเตียว", "กวยเตี๋ยว",
     "อาหารทะเล", "ซีฟู้ด", "ซีฟูด", "ซีฟู๊ด", "ข้าวมันไก่", "ข้าวขาหมู", "ผัดไทย",
-    "บุฟเฟ่ต์", "บุฟเฟต์", "บุฟเฟ่", "บุฟเฟ", "หมูกระทะ", "หมูกะทะ", "ส้มตำ", "ชาบู", "ปิ้งย่าง",
+    "บุฟเฟ่ต์", "บุฟเฟต์", "บุฟเฟ่", "บุฟเฟ", "หมูกระทะ", "หมูกะทะ", "ส้มตำ", "อาหารอีสาน", "อีสาน", "ลาบ", "จิ้มจุ่ม", "แจ่วฮ้อน", "ไก่ย่าง", "ชาบู", "ปิ้งย่าง",
     "ตลาดกลางคืน", "ตลาดโต้รุ่ง", "สตรีทฟู้ด", "อาหารพื้นเมือง", "restaurant", "cafe",
 )
 
@@ -82,6 +83,36 @@ HOTEL_TRIGGERS = (
     "ที่พักใกล้", "โรงแรมใกล้", "hotel", "resort", "homestay",
 )
 
+GAS_EV_TRIGGERS = (
+    "ปั๊มน้ำมัน", "ปั๊ม", "เติมน้ำมัน", "จุดชาร์จ", "ชาร์จรถ", "ชาร์จไฟ", "ev", "gas station", "ptt", "ปตท", "บางจาก",
+)
+
+GOVERNMENT_TRIGGERS = (
+    "โรงพัก", "สถานีตำรวจ", "ตำรวจ", "ที่ว่าการอำเภอ", "ศาลากลาง", "สำนักงานเขต", "เทศบาล", "อบต",
+    "ไปรษณีย์", "ธนาคาร", "ตู้เอทีเอ็ม", "เอทีเอ็ม", "atm", "police", "post office", "bank",
+)
+
+MARKET_TRIGGERS = (
+    "ตลาดสด", "ตลาดนัด", "ตลาดเช้า", "ตลาดเย็น", "ตลาด", "fresh market", "market",
+)
+
+ISAN_RESTAURANT_TRIGGERS = (
+    "อาหารอีสาน", "อีสาน", "ส้มตำ", "ลาบ", "จิ้มจุ่ม", "แจ่วฮ้อน", "ไก่ย่าง", "ตำแซ่บ", "isan", "somtum",
+)
+
+TYRE_SHOP_TRIGGERS = (
+    "ร้านยาง", "ปะยาง", "เปลี่ยนยาง", "ตั้งศูนย์", "ถ่วงล้อ", "ยางแตก", "ยางรั่ว", "tyre", "tire",
+)
+
+GARAGE_TRIGGERS = (
+    "อู่ซ่อมรถ", "ซ่อมรถ", "รถเสีย", "รถยก", "ช่างซ่อมรถ", "garage", "car repair",
+)
+
+NIGHTLIFE_TRIGGERS = (
+    "ผับ", "บาร์", "สถานบันเทิง", "ร้านเหล้า", "ร้านนั่งชิล", "นั่งชิล", "ดนตรีสด", "คาราโอเกะ",
+    "คลับ", "pub", "bar", "nightclub", "karaoke", "rooftop bar",
+)
+
 _SUBTYPE_HINTS = {
     "restaurant": (
         ("คาเฟ่", "คาเฟ่"),
@@ -94,6 +125,12 @@ _SUBTYPE_HINTS = {
         ("บุฟเฟต์", "บุฟเฟ่ต์"),
         ("ชาบู", "ร้านชาบู"),
         ("ส้มตำ", "ร้านส้มตำ"),
+        ("อาหารอีสาน", "ร้านอาหารอีสาน"),
+        ("อีสาน", "ร้านอาหารอีสาน"),
+        ("จิ้มจุ่ม", "ร้านจิ้มจุ่ม อาหารอีสาน"),
+        ("แจ่วฮ้อน", "ร้านแจ่วฮ้อน"),
+        ("ลาบ", "ร้านลาบ อาหารอีสาน"),
+        ("ไก่ย่าง", "ร้านไก่ย่าง อาหารอีสาน"),
         ("ตลาดโต้รุ่ง", "ตลาดโต้รุ่ง"),
         ("ตลาดกลางคืน", "ตลาดกลางคืน"),
     ),
@@ -120,11 +157,109 @@ _SUBTYPE_HINTS = {
         ("โฮมสเตย์", "โฮมสเตย์"),
         ("โฮมสเต", "โฮมสเตย์"),
     ),
+    "gas_ev": (
+        ("จุดชาร์จ", "จุดชาร์จรถไฟฟ้า EV"),
+        ("ชาร์จ", "จุดชาร์จรถไฟฟ้า EV"),
+        ("ev", "จุดชาร์จรถไฟฟ้า EV"),
+        ("ปตท", "ปั๊ม ปตท"),
+        ("บางจาก", "ปั๊มบางจาก"),
+    ),
+    "government": (
+        ("โรงพัก", "สถานีตำรวจ"),
+        ("ตำรวจ", "สถานีตำรวจ"),
+        ("ที่ว่าการอำเภอ", "ที่ว่าการอำเภอ"),
+        ("ศาลากลาง", "ศาลากลางจังหวัด"),
+        ("สำนักงานเขต", "สำนักงานเขต"),
+        ("เทศบาล", "เทศบาล"),
+        ("ไปรษณีย์", "ไปรษณีย์"),
+        ("เอทีเอ็ม", "ตู้ ATM"),
+        ("atm", "ตู้ ATM"),
+        ("ธนาคาร", "ธนาคาร"),
+    ),
+    "market": (
+        ("ตลาดนัด", "ตลาดนัด"),
+        ("ตลาดเช้า", "ตลาดสด"),
+        ("ตลาดเย็น", "ตลาดนัด"),
+    ),
+    "garage": (
+        ("ร้านยาง", "ร้านยาง ปะยาง"),
+        ("ปะยาง", "ร้านปะยาง"),
+        ("เปลี่ยนยาง", "ร้านยาง"),
+        ("รถยก", "รถยก รถสไลด์"),
+    ),
+    "nightlife": (
+        ("คาราโอเกะ", "ร้านคาราโอเกะ"),
+        ("karaoke", "ร้านคาราโอเกะ"),
+        ("ดนตรีสด", "ร้านนั่งชิล ดนตรีสด"),
+        ("นั่งชิล", "ร้านนั่งชิล"),
+        ("ร้านเหล้า", "ร้านเหล้า บาร์"),
+        ("ผับ", "ผับ บาร์"),
+        ("บาร์", "บาร์"),
+    ),
 }
 
 # แคชผลค้นหาจาก Nominatim (key -> (timestamp, list[dict])) อายุ 1 ชั่วโมง
 _NOMINATIM_CACHE: Dict[str, Tuple[float, List[Dict[str, str]]]] = {}
 _CACHE_TTL_SECS = 3600
+
+# ไฟล์ CSV ข้อมูลสถานที่จริงทั่วประเทศใน data/ (โหลดครั้งเดียวลงหน่วยความจำ)
+_DATA_DIR = Path(__file__).resolve().parent.parent.parent.parent / "data"
+_LOCAL_CSV_FILES: Dict[str, str] = {
+    "gas_ev": "gas_ev_thailand.csv",
+    "government": "government_thailand.csv",
+    "market": "markets_thailand.csv",
+    "garage": "garages_thailand.csv",
+    "tyre_shop": "tyre_shops_thailand.csv",
+    "attraction": "attractions_thailand.csv",
+    "nightlife": "nightlife_thailand.csv",
+    "isan_restaurant": "isan_restaurants_thailand.csv",
+}
+_LOCAL_PLACES_CACHE: Dict[str, List[Dict[str, str]]] = {}
+
+
+def _load_local_places(cat: str) -> List[Dict[str, str]]:
+    if cat in _LOCAL_PLACES_CACHE:
+        return _LOCAL_PLACES_CACHE[cat]
+    fname = _LOCAL_CSV_FILES.get(cat)
+    rows: List[Dict[str, str]] = []
+    if fname:
+        csv_path = _DATA_DIR / fname
+        if csv_path.exists():
+            try:
+                with csv_path.open("r", encoding="utf-8-sig", newline="") as f:
+                    for row in csv.DictReader(f):
+                        if row.get("name") and row.get("google_maps"):
+                            rows.append(row)
+            except Exception as exc:
+                logger.debug("[places_service] Failed reading %s: %s", csv_path, exc)
+    _LOCAL_PLACES_CACHE[cat] = rows
+    return rows
+
+
+def _search_local_places(
+    cat: str,
+    province: Optional[str] = None,
+    area_kw: str = "",
+    max_results: int = 2,
+) -> List[Dict[str, str]]:
+    rows = _load_local_places(cat)
+    if not rows:
+        return []
+    prov_short = (province or "").replace("พระนครศรี", "").replace("มหานคร", "").strip()
+    area_clean = re.sub(r"^(?:อ\.|อำเภอ|เขต|ต\.|ตำบล|แขวง)", "", (area_kw or "")).strip().lower()
+    hits: List[Dict[str, str]] = []
+    for r in rows:
+        hay = " ".join((r.get("name", ""), r.get("province", ""), r.get("district", ""))).lower()
+        if area_clean and area_clean not in hay:
+            continue
+        if prov_short and prov_short.lower() not in hay:
+            continue
+        if not area_clean and not prov_short:
+            continue
+        hits.append({"name": r["name"], "google_maps": r["google_maps"]})
+        if len(hits) >= max_results:
+            break
+    return hits
 
 
 _SHORT_FOOD = ("กิน", "ข้าว", "อาหาร")
@@ -138,10 +273,24 @@ def _match_short_trigger(t: str, words: Tuple[str, ...]) -> bool:
 
 
 def detect_place_category(text: str) -> Optional[str]:
-    """คืนค่า 'hotel' | 'restaurant' | 'attraction' | None"""
+    """คืนค่า 'hotel' | 'restaurant' | 'attraction' | 'gas_ev' | 'government' | 'market' | 'garage' | None"""
     t = (text or "").strip().lower()
     if not t:
         return None
+    if any(k in t for k in GAS_EV_TRIGGERS):
+        return "gas_ev"
+    if any(k in t for k in TYRE_SHOP_TRIGGERS):
+        return "tyre_shop"
+    if any(k in t for k in GARAGE_TRIGGERS):
+        return "garage"
+    if any(k in t for k in NIGHTLIFE_TRIGGERS):
+        return "nightlife"
+    if any(k in t for k in GOVERNMENT_TRIGGERS):
+        return "government"
+    if any(k in t for k in MARKET_TRIGGERS) and "ตลาดน้ำ" not in t and "ตลาดกลางคืน" not in t and "ตลาดโต้รุ่ง" not in t:
+        return "market"
+    if any(k in t for k in ISAN_RESTAURANT_TRIGGERS):
+        return "isan_restaurant"
     if any(k in t for k in HOTEL_TRIGGERS) or _match_short_trigger(t, _SHORT_HOTEL):
         return "hotel"
     if any(k in t for k in RESTAURANT_TRIGGERS) or _match_short_trigger(t, _SHORT_FOOD):
@@ -234,7 +383,9 @@ def extract_detailed_place_location(text: str) -> Dict[str, object]:
     if not tambon and not amphoe and not area:
         cleaned = working.lower()
         all_kws = sorted(
-            RESTAURANT_TRIGGERS + ATTRACTION_TRIGGERS + HOTEL_TRIGGERS + _FILLER_WORDS + _SHORT_FOOD + _SHORT_HOTEL + _SHORT_TRAVEL,
+            RESTAURANT_TRIGGERS + ATTRACTION_TRIGGERS + HOTEL_TRIGGERS
+            + GAS_EV_TRIGGERS + GOVERNMENT_TRIGGERS + MARKET_TRIGGERS + GARAGE_TRIGGERS + NIGHTLIFE_TRIGGERS
+            + _FILLER_WORDS + _SHORT_FOOD + _SHORT_HOTEL + _SHORT_TRAVEL,
             key=len,
             reverse=True,
         )
@@ -329,6 +480,20 @@ def _pick_search_keyword(cat: str, text: str) -> str:
         return "ร้านอาหารอร่อย"
     if cat == "attraction":
         return "สถานที่ท่องเที่ยว"
+    if cat == "gas_ev":
+        return "ปั๊มน้ำมัน"
+    if cat == "government":
+        return "หน่วยงานราชการ"
+    if cat == "market":
+        return "ตลาดสด"
+    if cat == "garage":
+        return "อู่ซ่อมรถ"
+    if cat == "tyre_shop":
+        return "ร้านยาง ปะยาง"
+    if cat == "isan_restaurant":
+        return "ร้านอาหารอีสาน"
+    if cat == "nightlife":
+        return "ผับ บาร์ สถานบันเทิง"
     return "โรงแรม ที่พัก"
 
 
@@ -345,6 +510,28 @@ _ALLOWED_OSM_TYPES = {
         "historic": {"monument", "castle", "ruins", "archaeological_site", "memorial"},
         "natural": {"beach", "peak", "waterfall", "cave_entrance"},
         "amenity": {"place_of_worship"},
+    },
+    "gas_ev": {
+        "amenity": {"fuel", "charging_station"},
+    },
+    "government": {
+        "amenity": {"police", "townhall", "post_office", "bank", "atm"},
+        "office": {"government"},
+    },
+    "market": {
+        "amenity": {"marketplace"},
+    },
+    "garage": {
+        "shop": {"car_repair", "motorcycle_repair"},
+    },
+    "tyre_shop": {
+        "shop": {"tyres", "car_repair"},
+    },
+    "isan_restaurant": {
+        "amenity": {"restaurant", "fast_food"},
+    },
+    "nightlife": {
+        "amenity": {"bar", "pub", "nightclub", "karaoke_box"},
     },
 }
 
@@ -426,14 +613,24 @@ def format_places_directory_reply(text: str, max_results: int = 2) -> str:
 
     live_places: List[Dict[str, str]] = []
     if prov or is_specific:
-        osm_kw = {
-            "restaurant": "restaurant",
-            "attraction": "tourism",
-            "hotel": "hotel",
-        }.get(cat, search_kw)
-        live_places = _fetch_nominatim_places(f"{search_kw} {map_query_loc}", cat=cat, province=prov, max_results=max_results)
+        area_kw = str(loc.get("amphoe") or loc.get("area") or loc.get("tambon") or "")
+        live_places = _search_local_places(cat=cat, province=prov, area_kw=area_kw, max_results=max_results)
         if not live_places:
-            live_places = _fetch_nominatim_places(f"{osm_kw} {map_query_loc}", cat=cat, province=prov, max_results=max_results)
+            osm_kw = {
+                "restaurant": "restaurant",
+                "attraction": "tourism",
+                "hotel": "hotel",
+                "gas_ev": "fuel",
+                "government": "police",
+                "market": "marketplace",
+                "garage": "car repair",
+                "tyre_shop": "tyres",
+                "isan_restaurant": "restaurant",
+                "nightlife": "bar",
+            }.get(cat, search_kw)
+            live_places = _fetch_nominatim_places(f"{search_kw} {map_query_loc}", cat=cat, province=prov, max_results=max_results)
+            if not live_places:
+                live_places = _fetch_nominatim_places(f"{osm_kw} {map_query_loc}", cat=cat, province=prov, max_results=max_results)
 
     if cat == "restaurant":
         header = f"🍜 {search_kw}"
@@ -443,6 +640,34 @@ def format_places_directory_reply(text: str, max_results: int = 2) -> str:
         header = f"🗺️ {search_kw}"
         all_label = f"🗺️ ดูที่เที่ยว + รีวิว: {maps_all}"
         sample_prefix = "ที่เที่ยว"
+    elif cat == "gas_ev":
+        header = f"⛽ {search_kw}"
+        all_label = f"🗺️ ดูพิกัดปั๊ม/จุดชาร์จทั้งหมด: {maps_all}"
+        sample_prefix = "ปั๊มน้ำมัน"
+    elif cat == "government":
+        header = f"🏛️ {search_kw}"
+        all_label = f"🗺️ ดูพิกัดและเวลาทำการ: {maps_all}"
+        sample_prefix = "สถานีตำรวจ"
+    elif cat == "market":
+        header = f"🛒 {search_kw}"
+        all_label = f"🗺️ ดูพิกัดตลาดทั้งหมด: {maps_all}"
+        sample_prefix = "ตลาดสด"
+    elif cat == "garage":
+        header = f"🔧 {search_kw}"
+        all_label = f"🗺️ ดูอู่ซ่อมรถทั้งหมด: {maps_all}"
+        sample_prefix = "อู่ซ่อมรถ"
+    elif cat == "tyre_shop":
+        header = f"🛞 {search_kw}"
+        all_label = f"🗺️ ดูร้านยาง/ปะยางทั้งหมด: {maps_all}"
+        sample_prefix = "ร้านปะยาง"
+    elif cat == "isan_restaurant":
+        header = f"🥗 {search_kw}"
+        all_label = f"🗺️ ดูร้านอาหารอีสานทั้งหมด: {maps_all}"
+        sample_prefix = "ร้านอาหารอีสาน"
+    elif cat == "nightlife":
+        header = f"🍸 {search_kw}"
+        all_label = f"🗺️ ดูผับ/บาร์/สถานบันเทิงทั้งหมด: {maps_all}"
+        sample_prefix = "บาร์"
     else:
         header = f"🏨 {search_kw}"
         all_label = f"🗺️ ดูที่พัก + รีวิว/ราคา: {maps_all}"
