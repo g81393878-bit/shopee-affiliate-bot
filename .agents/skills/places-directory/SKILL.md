@@ -22,6 +22,8 @@ description: Manage the nationwide Thailand places directory (backend/app/servic
 4. `backend/app/services/fish_cloud_worker.py` — เช็ก `is_places_query()` ก่อน `closed_notice()`
 5. **Cloudflare Worker (`pakhem-line-webhook`)** — backup → patch → deploy ผ่าน `tools/cf_worker_manager.py`
 6. `gas_project/Code.gs` & `tools/shopee_pakhem_bot.gs` — ซิงค์ `tryBuildPlacesReply_` แล้ว `clasp push` + `clasp deploy`
+7. **Verify Render Deploy (`Live`)** — หลัง push `fish_cloud_worker.py` / `places_directory_service.py` ต้องรอหรือกด Manual Deploy บน Render ให้ commit ล่าสุดขึ้น **`Live`** ก่อนทดสอบ มิฉะนั้น Render เวอร์ชันเก่าจะยังส่ง `closed_notice()` ออกมาแทน
+   - เช็กข้อความเฉพาะตัว `กราบขออภัยในความไม่สะดวกเป็นอย่างยิ่ง` (`backend/app/services/sales_status.py:28`) หากเห็นข้อความนี้ใน Messenger แปลว่ามาจาก `closed_notice()` ใน `fb_comment_responder.py` หรือ `fish_cloud_worker.py` (ไม่ใช่ Cloudflare Worker)
 
 ## Ground-Truth Files
 - Service: `backend/app/services/places_directory_service.py`
