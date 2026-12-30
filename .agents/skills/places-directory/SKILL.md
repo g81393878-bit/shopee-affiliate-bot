@@ -5,6 +5,14 @@ description: Manage the nationwide Thailand places directory (backend/app/servic
 
 # Places Directory (ทั่วประเทศไทย)
 
+## System Roles (ตัวไหนทำงานอะไร)
+| ระบบ | URL / ไฟล์ | หน้าที่จริง |
+|---|---|---|
+| **Cloudflare Worker (`pakhem-line-webhook`)** | `pakhem-line-webhook.regency2919.workers.dev` (ตอนนี้ `v3.6`) | **ด่านหน้าตัวจริง** รับ **Facebook Messenger, Feed Comments และ LINE** ตอบภายใน 1–2 วิ — จัดการด้วย `tools/cf_worker_manager.py` |
+| **Render Python (FastAPI)** | `backend/app/services/places_directory_service.py` + `data/*_thailand.csv` | ระบบค้นหาสถานที่ฝั่งหลังบ้าน (โหลด CSV 8 หมวด + fallback OpenStreetMap Nominatim) เรียกโดย `line_bot.py` / `fb_chat_only.py` |
+| **Google Apps Script (GAS)** | `gas_project/Code.gs` / `tools/shopee_pakhem_bot.gs` (`@164`) | สคริปต์เสริม/สำรอง (หน้าเว็บ `fish.html` / webhook เดิม) มี `tryBuildPlacesReply_` ซิงค์ไว้แล้ว |
+| **Removed old worker** | `throbbing-dust-a90b.regency2919.workers.dev` | ถูกลบไปแล้ว **ห้ามใช้** |
+
 ## Ground-Truth Files
 - Service: `backend/app/services/places_directory_service.py`
 - Wired callers:
