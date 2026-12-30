@@ -306,6 +306,36 @@ function replyFacebook(recipientId, text, quickReplies) {
   }
 }
 
+function tryBuildPlacesReply_(text) {
+  var t = String(text || "").trim();
+  if (!t) return null;
+  var lower = t.toLowerCase();
+  var rules = [
+    { label: "⛽ ปั๊มน้ำมัน / จุดชาร์จ EV", kw: "ปั๊มน้ำมัน", keys: ["ปั๊มน้ำมัน", "ปั๊ม", "เติมน้ำมัน", "จุดชาร์จ", "ชาร์จรถ", "ev", "ปตท", "บางจาก"] },
+    { label: "🛞 ร้านยาง / ปะยาง", kw: "ร้านปะยาง", keys: ["ร้านยาง", "ปะยาง", "เปลี่ยนยาง", "ยางแตก", "ยางรั่ว", "ตั้งศูนย์", "ถ่วงล้อ"] },
+    { label: "🔧 อู่ซ่อมรถ", kw: "อู่ซ่อมรถ", keys: ["อู่ซ่อมรถ", "ซ่อมรถ", "รถเสีย", "รถยก", "ช่างซ่อมรถ"] },
+    { label: "🏛️ หน่วยงานราชการ", kw: "สถานีตำรวจ", keys: ["โรงพัก", "สถานีตำรวจ", "ตำรวจ", "ที่ว่าการอำเภอ", "ศาลากลาง", "สำนักงานเขต", "เทศบาล", "อบต", "ไปรษณีย์", "ธนาคาร", "atm", "เอทีเอ็ม"] },
+    { label: "🛒 ตลาดสด / ตลาดนัด", kw: "ตลาดสด", keys: ["ตลาดสด", "ตลาดนัด", "ตลาดเช้า", "ตลาดเย็น"] },
+    { label: "🥗 ร้านอาหารอีสาน", kw: "ร้านอาหารอีสาน", keys: ["อาหารอีสาน", "อีสาน", "ส้มตำ", "ลาบ", "จิ้มจุ่ม", "แจ่วฮ้อน", "ไก่ย่าง"] },
+    { label: "🍸 ผับ / บาร์ / สถานบันเทิง", kw: "ผับ บาร์", keys: ["ผับ", "บาร์", "สถานบันเทิง", "ร้านเหล้า", "นั่งชิล", "ดนตรีสด", "คาราโอเกะ"] },
+    { label: "🍜 ร้านอาหาร / คาเฟ่", kw: "ร้านอาหารอร่อย", keys: ["ร้านอาหาร", "ของกิน", "คาเฟ่", "ร้านกาแฟ", "ก๋วยเตี๋ยว", "ชาบู", "หมูกระทะ"] },
+    { label: "🗺️ สถานที่ท่องเที่ยว", kw: "สถานที่ท่องเที่ยว", keys: ["ที่เที่ยว", "สถานที่ท่องเที่ยว", "ท่องเที่ยว", "น้ำตก", "ทะเล", "วัดดัง", "อุทยาน", "จุดชมวิว"] },
+    { label: "🏨 โรงแรม / ที่พัก", kw: "โรงแรม ที่พัก", keys: ["โรงแรม", "ที่พัก", "รีสอร์ท", "รีสอร์ต", "โฮมสเตย์", "พูลวิลล่า"] }
+  ];
+  for (var i = 0; i < rules.length; i++) {
+    var r = rules[i];
+    for (var j = 0; j < r.keys.length; j++) {
+      if (lower.indexOf(r.keys[j]) !== -1) {
+        var q = t;
+        if (q.length <= r.keys[j].length + 1) q = r.kw + " ใกล้ฉัน";
+        var url = "https://www.google.com/maps/search/" + encodeURIComponent(q);
+        return r.label + "\n📍 ค้นหา: " + q + "\n🗺️ เปิด Google Maps: " + url + "\n🔎 ระบุจังหวัด/อำเภอเพิ่มได้นะคะ เช่น \"" + r.kw + " อ.บางปะหัน อยุธยา\"";
+      }
+    }
+  }
+  return null;
+}
+
 function handleFacebookMessengerEvents(data) {
   if (SALES_CLOSED) {
     var _entries = (data && data.entry) || [];
@@ -313,8 +343,10 @@ function handleFacebookMessengerEvents(data) {
       var _msgs = _entries[_ei].messaging || [];
       for (var _mi = 0; _mi < _msgs.length; _mi++) {
         var _sid = String((_msgs[_mi].sender || {}).id || "");
+        var _mtxt = String(((_msgs[_mi].message || {}).text) || "");
         if (_sid && _sid !== "1307380735783361" && _sid !== "1323469404180656") {
-          replyFacebook(_sid, getClosedNotice());
+          var _placeReply = tryBuildPlacesReply_(_mtxt);
+          replyFacebook(_sid, _placeReply || getClosedNotice());
         }
       }
       var _chs = _entries[_ei].changes || [];
