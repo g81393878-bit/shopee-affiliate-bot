@@ -23,8 +23,15 @@ description: Manage the nationwide Thailand places directory (backend/app/servic
 ## Critical Pitfalls & Fixes
 
 1. **Messenger returns `closed_notice()` for place queries (e.g. `ปั๊มน้ำมัน`)**
-   - Root cause: **Google Apps Script** (`gas_project/Code.gs`, `tools/shopee_pakhem_bot.gs`) sits in front of Messenger and intercepts messages before Render Python (`fb_chat_only.py`).
-   - Fix: Add place-query routing in GAS (or forward matching queries to Render) and re-deploy the GAS Web App version.
+   - Root cause (verified in `docs/manual/37_FACEBOOK_CHAT_ONLY_MODE_AND_AUTO_DAEMON_SOP.md`): The **actual front-line webhook** for Facebook Messenger, Feed Comments, and LINE is **Cloudflare Worker v3.5 (`pakhem-line-webhook.regency2919.workers.dev`)**, NOT Render Python (`fb_chat_only.py`) and NOT Google Apps Script (`gas_project/Code.gs`).
+   - Editing `places_directory_service.py` or `Code.gs` alone will NOT update live Messenger replies.
+   - Fix: Always manage and deploy the live Cloudflare Worker via `tools/cf_worker_manager.py`:
+     ```powershell
+     python tools/cf_worker_manager.py backup
+     python tools/cf_worker_manager.py deploy <worker.js>
+     ```
+     (Check `docs/manual/37_FACEBOOK_CHAT_ONLY_MODE_AND_AUTO_DAEMON_SOP.md` first!)
+   - Also keep `gas_project/Code.gs` + `tools/shopee_pakhem_bot.gs` in sync with `tryBuildPlacesReply_` if GAS is ever called directly.
 
 2. **New `data/*.csv` files missing on Render after `git push`**
    - Root cause: `.gitignore` ignores `data/*.csv`.
