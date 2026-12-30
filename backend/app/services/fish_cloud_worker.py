@@ -903,8 +903,13 @@ def _save_comment_lead_to_supabase(
 
 
 def generate_comment_reply(comment_text: str, commenter_name: str = "", sender_id: str = "") -> tuple[str, dict | None]:
-
-    """ตอบคอมเมนต์แบบปิดรับออเดอร์ (ไม่มีราคา/แพ็กเกจ)."""
+    """ตอบคอมเมนต์: ค้นหาสถานที่ก่อน ถ้าไม่ใช่ค่อยตอบประกาศปิดรับออเดอร์."""
+    try:
+        from app.services.places_directory_service import is_places_query, format_places_directory_reply
+        if is_places_query(comment_text or ""):
+            return format_places_directory_reply(comment_text, max_results=2), None
+    except Exception:
+        pass
     return closed_notice(), None
 
 
@@ -918,8 +923,13 @@ def generate_comment_reply(comment_text: str, commenter_name: str = "", sender_i
 
 
 def generate_private_offer_message(comment_text: str, commenter_name: str = "") -> str:
-
-    """ร้านยุติการจำหน่ายแล้ว — ไม่มีข้อเสนอ/ราคาทางแชท."""
+    """ค้นหาสถานที่ก่อน ถ้าไม่ใช่ค่อยตอบประกาศปิดรับออเดอร์."""
+    try:
+        from app.services.places_directory_service import is_places_query, format_places_directory_reply
+        if is_places_query(comment_text or ""):
+            return format_places_directory_reply(comment_text, max_results=3)
+    except Exception:
+        pass
     return closed_notice()
 
 
