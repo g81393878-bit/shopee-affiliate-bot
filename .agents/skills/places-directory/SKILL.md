@@ -9,9 +9,19 @@ description: Manage the nationwide Thailand places directory (backend/app/servic
 | ระบบ | URL / ไฟล์ | หน้าที่จริง |
 |---|---|---|
 | **Cloudflare Worker (`pakhem-line-webhook`)** | `pakhem-line-webhook.regency2919.workers.dev` (ตอนนี้ `v3.6`) | **ด่านหน้าตัวจริง** รับ **Facebook Messenger, Feed Comments และ LINE** ตอบภายใน 1–2 วิ — จัดการด้วย `tools/cf_worker_manager.py` |
+| **Local Daemon (`fb_comment_responder.py`)** | `tools/fb_comment_responder.py` (`generate_comment_reply`, `generate_private_offer_message`) | บอทในเครื่อง (รันด้วย `pythonw.exe --daemon`) — **ต้องเช็ก `is_places_query()` ก่อน `closed_notice()` และรีสตาร์ต process หลังแก้** |
+| **Render Cloud Worker (`fish_cloud_worker.py`)** | `backend/app/services/fish_cloud_worker.py` (`generate_comment_reply`, `generate_private_offer_message`) | บอทเฝ้าเพจบน Render 24/7 — **ต้องเช็ก `is_places_query()` ก่อน `closed_notice()`** |
 | **Render Python (FastAPI)** | `backend/app/services/places_directory_service.py` + `data/*_thailand.csv` | ระบบค้นหาสถานที่ฝั่งหลังบ้าน (โหลด CSV 8 หมวด + fallback OpenStreetMap Nominatim) เรียกโดย `line_bot.py` / `fb_chat_only.py` |
 | **Google Apps Script (GAS)** | `gas_project/Code.gs` / `tools/shopee_pakhem_bot.gs` (`@164`) | สคริปต์เสริม/สำรอง (หน้าเว็บ `fish.html` / webhook เดิม) มี `tryBuildPlacesReply_` ซิงค์ไว้แล้ว |
 | **Removed old worker** | `throbbing-dust-a90b.regency2919.workers.dev` | ถูกลบไปแล้ว **ห้ามใช้** (`FASTAPI_URL` ชี้ไป tunnel `loca.lt` ที่ตาย ทำให้ข้อความ LINE ถูกทิ้งหายเงียบๆ ทั้งที่คืน `200 OK`) |
+
+## Fast Fix Checklist (เวลาเพิ่ม/แก้หมวดสถานที่ ต้องเช็กครบทุกชั้น)
+1. `data/*_thailand.csv` — force-add ด้วย `git add -f` ถ้าถูก `.gitignore`
+2. `backend/app/services/places_directory_service.py` — triggers + `_LOCAL_CSV_FILES` + `_ALLOWED_OSM_TYPES`
+3. `tools/fb_comment_responder.py` — เช็ก `is_places_query()` ก่อน `closed_notice()` แล้วรีสตาร์ต `pythonw.exe --daemon`
+4. `backend/app/services/fish_cloud_worker.py` — เช็ก `is_places_query()` ก่อน `closed_notice()`
+5. **Cloudflare Worker (`pakhem-line-webhook`)** — backup → patch → deploy ผ่าน `tools/cf_worker_manager.py`
+6. `gas_project/Code.gs` & `tools/shopee_pakhem_bot.gs` — ซิงค์ `tryBuildPlacesReply_` แล้ว `clasp push` + `clasp deploy`
 
 ## Ground-Truth Files
 - Service: `backend/app/services/places_directory_service.py`
